@@ -7,6 +7,10 @@ name: release
 on:
   push:
     tags: ['v*']
+    # Also on main when the pins change: a build there fills the download
+    # cache, which tag runs can restore (a tag can't see another tag's cache).
+    branches: [main]
+    paths: ['tools/release/**']
   workflow_dispatch:
 
 permissions:
@@ -34,7 +38,10 @@ jobs:
       - name: Build, and publish unless already published
         run: |
           tag=${GITHUB_REF_NAME}
-          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "not a tag: building only (fills the cache)"
+            tools/release/release.sh --out dist
+          elif gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "$tag is already published: building to verify it"
             tools/release/release.sh --version-check --out dist
             gh release download "$tag" -R "$GITHUB_REPOSITORY" -p SHA256SUMS -O published.sums

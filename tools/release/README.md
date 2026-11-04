@@ -183,6 +183,11 @@ release (`--publish --yes`), so a release is:
 1. bump `VERSION` in `src/main.odin` and write `docs/releases/v<VERSION>.md`;
 2. commit, `git tag -a v<VERSION>`, and push the commit and the tag.
 
+A push to `main` that changes `tools/release/` only builds: GitHub keeps a
+tag's download cache to that tag, so this fills the cache on `main`, which
+every later tag run can restore. Without it each tag downloads everything from
+snapshot.debian.org again, which is often overloaded.
+
 If the release already exists (published from a local `--publish`), the
 workflow only rebuilds and fails unless the published `SHA256SUMS` match its
 own, a check that the release is reproducible. The tarballs are also kept as
