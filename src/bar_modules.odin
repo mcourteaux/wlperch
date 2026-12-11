@@ -44,6 +44,7 @@ Bar_Config :: struct {
 	cpu_graph:   bool, // CPU sparkline in the memory module
 	cpu_interval: int, // seconds per sample
 	cpu_width:   f32,
+	timer_claude: bool, // the timer module: a ✨ pill for every project Claude works on
 }
 bar_cfg: Bar_Config
 
@@ -86,6 +87,7 @@ bar_config_load :: proc(m, defaults: ini.Map) {
 	b.cpu_graph = parse_bool_value(get(m, defaults, "cpu_graph")) or_else true
 	b.cpu_interval = parse_int_lim(get(m, defaults, "cpu_graph_interval"), LIM_BAR_CPU_INTERVAL)
 	b.cpu_width = f32(parse_int_lim(get(m, defaults, "cpu_graph_width"), LIM_BAR_CPU_WIDTH))
+	b.timer_claude = parse_bool_value(get(m, defaults, "timer_claude_all")) or_else false
 }
 
 // ---- Data gathered off the main thread ----------------------------------------------
@@ -148,6 +150,7 @@ set_item :: proc(dst: ^Status_Item, v: Status_Item) -> bool {
 	c |= set_s(&dst.tooltip, v.tooltip)
 	c |= set_s(&dst.class, v.class)
 	c |= set_s(&dst.project, v.project)
+	c |= set_s(&dst.claude, v.claude)
 	return c
 }
 
@@ -693,6 +696,25 @@ build_module :: proc(mod: Bar_Mod, output: string, lay: ^Bar_Layout) {
 		}
 		it.tooltip = t.tooltip
 		add(lay, it)
+		if !bar_cfg.timer_claude {return}
+		// Every other project Claude works on right now: a small pill in its
+		// colour, just ✨ (and the paid mark). The shown one has its ✨ already.
+		lines := t.claude
+		for line in strings.split_lines_iterator(&lines) {
+			paid := strings.has_prefix(line, "$")
+			name := paid ? line[1:] : line
+			if name == "" || name == t.project {continue}
+			c := module_item(.Timer)
+			c.key, c.pad = name, 7
+			pc, counts := p.teal, false
+			if pi := project_find(name); pi >= 0 {pc, counts = tracker.projects[pi].color, tracker.projects[pi].claude}
+			c.bg, c.bg_alpha = pc, 0.08
+			if paid {bar_seg(&c, ICON_PAYING + " ", bar_ink(pc))}
+			bar_seg(&c, ICON_CLAUDE, bar_ink(pc))
+			c.tooltip = fmt.tprintf("%s%s: Claude is working on it%s", name, paid ? " (paid)" : "",
+				counts ? ", and that counts as work" : "")
+			add(lay, c)
+		}
 	case .Sensors:
 		s := bar_data.sensors
 		if s.class == "none" || s.text == "" {return}

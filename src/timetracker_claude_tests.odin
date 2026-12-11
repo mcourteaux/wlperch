@@ -198,6 +198,16 @@ test_claude_tracking :: proc(t: ^testing.T) {
 	it := status_timer_item()
 	testing.expect_value(t, it.class, "claude")
 	testing.expect_value(t, it.text, fmt.tprintf("%s P %s %s 0:01", ICON_CLOCK, ICON_PAYING, ICON_CLAUDE))
+	testing.expect_value(t, it.claude, "$P\n")
+
+	// Claude on an unpaid Q too, whose work doesn't count: the timer still
+	// shows P, but the bar's list (timer_claude_all) has both.
+	append(&tracker.projects, Project{key = "q", name = "Q", bridge = -1})
+	bridge_rules_update()
+	testing.expect(t, os.write_entire_file(tracker.claude_path, fmt.tprintf("%d\t%d\tP\t\n%d\t%d\tQ\t\n", now - 60, now, now - 30, now)) == nil)
+	it = status_timer_item()
+	testing.expect_value(t, it.project, "P")
+	testing.expect_value(t, it.claude, "$P\nQ\n")
 
 	// Frozen on "◐" (no title events): still counting, up to now.
 	tracker.claude_segs[0].last = now - 3

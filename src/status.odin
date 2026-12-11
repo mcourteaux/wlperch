@@ -14,6 +14,7 @@ import "core:time"
 Status_Item :: struct {
 	text, tooltip, class: string,
 	project:              string, // the timer's, for the bar's colour
+	claude:               string, // the timer's: every project Claude works on now, one per line, "$" before a paid one
 }
 
 // A waybar JSON line for it.
@@ -231,9 +232,13 @@ status_timer_item :: proc() -> (it: Status_Item) {
 	claude_data, _ := os.read_entire_file(claude_path, context.temp_allocator)
 	claude: [dynamic]Claude_Seg
 	claude.allocator = context.temp_allocator
+	all := strings.builder_make(context.temp_allocator)
 	for c in claude_state_parse(string(claude_data)) {
-		if now - c.last < 90 && claude_counts(rules, c.project) {append(&claude, c)}
+		if now - c.last >= 90 {continue}
+		fmt.sbprintf(&all, "%s%s\n", rules_paying(rules, c.project) ? "$" : "", c.project)
+		if claude_counts(rules, c.project) {append(&claude, c)}
 	}
+	it.claude = strings.to_string(all)
 	if !running && !waiting {
 		if len(claude) == 0 {return}
 		project = claude[0].project

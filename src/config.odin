@@ -400,6 +400,9 @@ cpu_graph = true
 cpu_graph_interval = 2
 # Width of the CPU graph (logical pixels).
 cpu_graph_width = 48
+# The timer module also shows every other project Claude is working on right
+# now: a small pill in the project's colour with a sparkle (and the paid mark).
+timer_claude_all = false
 
 [timetracker]
 # Seconds without input after which you're on a break: counting pauses and the
