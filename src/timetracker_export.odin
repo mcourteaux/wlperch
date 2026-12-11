@@ -536,13 +536,14 @@ export_dir :: proc() -> string {
 	return os.is_dir(docs) ? docs : home
 }
 
-// "wlperch-hours-wlperch-2026-10.csv"; the project part keeps letters,
-// digits, - and _.
+// "hours-DentOffice-2026-10.csv" ("hours-all-projects-…" for all); the
+// project part keeps letters, digits, - and _. No "wlperch-" prefix: it read
+// as a second project when there's a project called wlperch.
 export_file_name :: proc(project, range_label: string) -> string {
 	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, "wlperch-hours-")
+	strings.write_string(&b, "hours-")
 	if project == "" {
-		strings.write_string(&b, "all")
+		strings.write_string(&b, "all-projects")
 	} else {
 		for r in project {
 			switch r {

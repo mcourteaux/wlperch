@@ -62,5 +62,6 @@ test_export_ranges :: proc(t: ^testing.T) {
 		testing.expect(t, parsed[1].idle)
 		testing.expect_value(t, parsed[2].project, "app")
 	}
-	testing.expect_value(t, export_file_name("Dent Office/2", "2026-10"), "wlperch-hours-Dent_Office_2-2026-10.csv")
+	testing.expect_value(t, export_file_name("Dent Office/2", "2026-10"), "hours-Dent_Office_2-2026-10.csv")
+	testing.expect_value(t, export_file_name("", "all-time"), "hours-all-projects-all-time.csv")
 }

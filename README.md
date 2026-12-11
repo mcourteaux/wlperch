@@ -319,7 +319,7 @@ once. `--dry-run` shows what would change.
 bottom of the Time panel: pick a project (or all), This month / Last month /
 Custom (both days included) / All time, and the rows. "Export CSV" saves to
 your Documents folder (`XDG_DOCUMENTS_DIR`) as
-`wlperch-hours-<project|all>-<range>.csv`. From a terminal:
+`hours-<project|all-projects>-<range>.csv`. From a terminal:
 
 ```sh
 wlperch track export --month last --project wlperch --by day -o hours.csv
