@@ -598,6 +598,16 @@ hidden_since: time.Tick
 last_render_second: i64
 restart_requested: bool
 
+// The panels' restart button: the daemon, and wlperch's bar if it runs (it
+// runs from the same binary, so a new build needs both; like update install).
+restart_everything :: proc() {
+	if len(session_pids("wlperch-bar")) > 0 {
+		ok, msg := bar_restart()
+		if !ok {log.error(msg)}
+	}
+	restart_requested = true
+}
+
 rss_kb :: proc() -> int {
 	data, err := os.read_entire_file("/proc/self/statm", context.temp_allocator)
 	if err != nil {return 0}

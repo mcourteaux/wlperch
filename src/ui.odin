@@ -226,8 +226,8 @@ draw_header :: proc(width: f32) {
 
 	// Restart: picks up a newly installed binary and config changes.
 	im.SetCursorScreenPos({right - 28, y - 3})
-	if icon_button("##restart", ICON_REFRESH, C_MUTED, 28, tooltip = "Restart wlperch (new build, config)") {
-		restart_requested = true
+	if icon_button("##restart", ICON_REFRESH, C_MUTED, 28, tooltip = "Restart wlperch (new build, config): the daemon, and the bar if it runs") {
+		restart_everything()
 	}
 	im.SetCursorScreenPos({right - 60, y - 3})
 	if icon_button("##setup", ICON_COG, C_MUTED, 28, tooltip = "Setup: install / configure components") {
@@ -341,8 +341,8 @@ draw_title_row :: proc(title: string, width: f32) {
 		tsz := measure(fonts.mono, 16, tm)
 		draw_text(fonts.mono, 16, {p.x + width - tsz.x, p.y + 5}, col32(C_MUTED), tm)
 		im.SetCursorScreenPos({p.x + width - tsz.x - 40, p.y + 1})
-		if icon_button("##restart", ICON_REFRESH, C_MUTED, 28, tooltip = "Restart wlperch (new build, config)") {
-			restart_requested = true
+		if icon_button("##restart", ICON_REFRESH, C_MUTED, 28, tooltip = "Restart wlperch (new build, config): the daemon, and the bar if it runs") {
+			restart_everything()
 		}
 		im.SetCursorScreenPos({p.x + width - tsz.x - 72, p.y + 1})
 		if icon_button("##setup", ICON_COG, C_MUTED, 28, tooltip = "Setup: install / configure components") {
