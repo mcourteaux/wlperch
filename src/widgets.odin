@@ -631,13 +631,19 @@ draw_layout :: proc(rects: []Layout_Rect, p: Vec2, size: Vec2, compact := false,
 
 // Irregularly sampled values (e.g. sensors that report on change) over
 // [from, to]: a step line (each value holds until the next report), auto
-// scaled with a little headroom, with min/max labels.
-sample_graph :: proc(samples: []Sensor_Sample, from, to: f64, color: u32, unit: string, decimals: int, size: Vec2) {
+// scaled with a little headroom, with min/max labels. Hovering shows the
+// value at the pointer's time; cursor_t (>= 0) draws that readout at a time
+// hovered elsewhere (graphs sharing a time axis). Returns the hovered time.
+sample_graph :: proc(samples: []Sensor_Sample, from, to: f64, color: u32, unit: string, decimals: int, size: Vec2, cursor_t := -1.0) -> (hover_t: f64, hovered: bool) {
 	p := im.GetCursorScreenPos()
 	im.Dummy(size)
 	d := dl()
 	x0, y0, x1, y1 := p.x, p.y, p.x + size.x, p.y + size.y
 	im.DrawList_AddRectFilled(d, {x0, y0}, {x1, y1}, col32(C_WELL), 6)
+	if im.IsWindowHovered(im.HoveredFlags_AllowWhenBlockedByActiveItem) && im.IsMouseHoveringRect({x0, y0}, {x1, y1}) {
+		mx := im.GetMousePos().x
+		hover_t, hovered = from + (to - from) * f64(clamp((mx - x0) / size.x, 0, 1)), true
+	}
 	// One sample is a value held through the whole range (reported before it).
 	if len(samples) == 0 {
 		msg := "collecting history…"
@@ -695,4 +701,44 @@ sample_graph :: proc(samples: []Sensor_Sample, from, to: f64, color: u32, unit: 
 	}
 	corner_label(d, {x0 + 5, y0 + 3}, fmt.tprintf("max %s", hi_s))
 	corner_label(d, {x0 + 5, y1 - 15}, fmt.tprintf("min %s", lo_s))
+
+	// Readout: the value held at the cursor's time (the last report before it).
+	ct := hovered ? hover_t : cursor_t
+	if ct < 0 || ct < samples[0].t {return}
+	k := 0
+	for k + 1 < len(samples) && samples[k + 1].t <= ct {k += 1}
+	v := samples[k].v
+	c := color
+	cx := xt(ct, from, to, x0, size.x)
+	cy := yv(v, vlo, vhi, y0, size.y)
+	im.DrawList_AddLine(d, {cx, y0 + 2}, {cx, y1 - 2}, col32(C_OVERLAY, 0.25), 1)
+	im.DrawList_AddCircleFilled(d, {cx, cy}, 3.5, col32(c))
+	im.DrawList_AddCircle(d, {cx, cy}, 6, col32(c, 0.35), 0, 1.5)
+	val := fmt.tprintf(f, v, unit)
+	when_s := sample_time_label(ct)
+	vw := measure(fonts.bold, SZ_SMALL, val).x
+	ww := measure(fonts.ui, 10.5, when_s).x
+	bw := vw + ww + 20
+	// Beside the cursor line, flipped to its left near the right edge.
+	bx := cx + 8
+	if bx + bw > x1 - 4 {bx = cx - 8 - bw}
+	bx = max(bx, x0 + 4)
+	by := y0 + 3
+	im.DrawList_AddRectFilled(d, {bx, by}, {bx + bw, by + 18}, col32(C_WELL, 0.92), 4)
+	im.DrawList_AddRect(d, {bx, by}, {bx + bw, by + 18}, col32(c, 0.35), 4)
+	draw_text(fonts.bold, SZ_SMALL, {bx + 6, by + 1}, col32(c), val)
+	draw_text(fonts.ui, 10.5, {bx + 14 + vw, by + 3}, col32(C_MUTED), when_s)
+	return
+}
+
+// Local wall-clock time of a unix timestamp: "14:32", with the weekday when
+// it is not today ("Tue 14:32").
+sample_time_label :: proc(t: f64) -> string {
+	at := time.unix(i64(t), 0)
+	r, ok := clock_read(local_region, at)
+	if !ok {return fmt_age(f64(time.to_unix_seconds(time.now())) - t)}
+	today, tok := clock_read(local_region, time.now())
+	hm := fmt.tprintf("%02d:%02d", r.dt.hour, r.dt.minute)
+	if tok && today.dt.date == r.dt.date {return hm}
+	return fmt.tprintf("%s %s", WEEKDAYS[weekday_of(r.dt)][:3], hm)
 }

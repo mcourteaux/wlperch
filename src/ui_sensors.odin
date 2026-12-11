@@ -41,6 +41,15 @@ co2_color :: proc(ppm: f64) -> u32 {
 }
 
 @(private = "file")
+pm25_color :: proc(v: f64) -> u32 {
+	switch {
+	case v <= 15: return C_GREEN
+	case v <= 35: return C_YELLOW
+	}
+	return C_RED
+}
+
+@(private = "file")
 is_stale :: proc(t: f64) -> bool {
 	return t > 0 && f64(time.to_unix_seconds(time.now())) - t > STALE_AFTER
 }
@@ -160,7 +169,7 @@ draw_air :: proc(w: f32, d: ^Sensor_Device) {
 
 	cp := im.GetCursorScreenPos()
 	cx := cp.x
-	if v, ok := num(d, "pm25_value"); ok {cx += chip({cx, cp.y}, "PM2.5", fmt.tprintf("%.0f", v.num), v.num <= 15 ? C_GREEN : v.num <= 35 ? C_YELLOW : C_RED) + 6}
+	if v, ok := num(d, "pm25_value"); ok {cx += chip({cx, cp.y}, "PM2.5", fmt.tprintf("%.0f", v.num), pm25_color(v.num)) + 6}
 	if v, ok := num(d, "pm10"); ok {cx += chip({cx, cp.y}, "PM10", fmt.tprintf("%.0f", v.num), v.num <= 45 ? C_GREEN : v.num <= 100 ? C_YELLOW : C_RED) + 6}
 	if v, ok := num(d, "pm1"); ok {cx += chip({cx, cp.y}, "PM1", fmt.tprintf("%.0f", v.num), C_TEXT) + 6}
 	if v, ok := num(d, "ch2o_value"); ok {cx += chip({cx, cp.y}, "HCHO", fmt.tprintf("%.3f", v.num), v.num <= 0.08 ? C_GREEN : C_ORANGE) + 6}
@@ -226,29 +235,44 @@ SENSOR_SPAN_MIN :: 30 * 60.0
 @(private = "file")
 Sensor_Graph :: struct {
 	code, label, unit: string,
-	color:             u32,
+	color:             u32, // when color_of is nil
 	decimals:          int,
+	// The current value's color, as in the large readout: the whole graph
+	// is drawn in it, so the readout and the graph agree.
+	color_of:          proc(v: f64) -> u32,
 }
 
 @(private = "file") ROOM_GRAPHS := []Sensor_Graph {
-	{"va_temperature", "Temperature", "°", C_ORANGE, 1},
-	{"temp_current", "Temperature", "°", C_ORANGE, 0},
-	{"humidity_value", "Humidity", "%", C_CYAN, 0},
+	{"va_temperature", "Temperature", "°", C_ORANGE, 1, temp_color},
+	{"temp_current", "Temperature", "°", C_ORANGE, 0, temp_color},
+	{"humidity_value", "Humidity", "%", C_CYAN, 0, humidity_color},
 }
 @(private = "file") AIR_GRAPHS := []Sensor_Graph {
-	{"co2_value", "CO₂", " ppm", C_GREEN, 0},
-	{"pm25_value", "PM2.5", " µg/m³", C_YELLOW, 0},
-	{"temp_current", "Temperature", "°", C_ORANGE, 0},
-	{"humidity_value", "Humidity", "%", C_CYAN, 0},
+	{"co2_value", "CO₂", " ppm", C_GREEN, 0, co2_color},
+	{"pm25_value", "PM2.5", " µg/m³", C_YELLOW, 0, pm25_color},
+	{"temp_current", "Temperature", "°", C_ORANGE, 0, temp_color},
+	{"humidity_value", "Humidity", "%", C_CYAN, 0, humidity_color},
 }
 @(private = "file") HEATER_GRAPHS := []Sensor_Graph {
-	{"temp_current", "Temperature", "°", C_ORANGE, 0},
-	{"temp_set", "Target", "°", C_MUTED, 0},
+	{"temp_current", "Temperature", "°", C_ORANGE, 0, temp_color},
+	{"temp_set", "Target", "°", C_MUTED, 0, nil}, // muted, like "set to"
 }
 
 // The device whose graphs are expanded (clicked), and their shared view.
 @(private = "file") expanded: string
 @(private = "file") sensor_view: Graph_View
+// Time under the pointer in one of the expanded graphs (last frame; -1 =
+// none): every graph of the device shows its value at that time.
+@(private = "file") sensor_cursor := -1.0
+
+// A graph's color (label and line): its current value's color, as in the readout.
+@(private = "file")
+graph_color :: proc(d: ^Sensor_Device, g: Sensor_Graph, samples: []Sensor_Sample) -> u32 {
+	if g.color_of == nil {return g.color}
+	if v, ok := sensor_value(d, g.code); ok && v.is_num {return g.color_of(v.num)}
+	if len(samples) > 0 {return g.color_of(f64(samples[len(samples) - 1].v))}
+	return g.color
+}
 
 @(private = "file")
 toggle_expanded :: proc(id: string) {
@@ -256,6 +280,7 @@ toggle_expanded :: proc(id: string) {
 	delete(expanded)
 	expanded = was ? "" : strings.clone(id)
 	sensor_view = {def_span = HISTORY_SPAN, max_span = SENSOR_SPAN_MAX}
+	sensor_cursor = -1
 }
 
 // The graphs that have data, as in the tooltip.
@@ -284,18 +309,21 @@ expanded_graphs :: proc(d: ^Sensor_Device, inner: f32, graphs: []Sensor_Graph) {
 	to := now - back
 	from := to - span
 	H :: 84
+	cursor := -1.0
 	im.Dummy({inner, 4})
 	for g in graphs {
 		if !graph_has_data(d, g, now - SENSOR_SPAN_MAX) {continue}
-		label(fonts.ui, SZ_SMALL, col32(g.color), g.label)
 		all := sensor_history(d.id, g.code, from)
+		gc := graph_color(d, g, all)
+		label(fonts.ui, SZ_SMALL, col32(gc), g.label)
 		n := len(all)
 		for n > 1 && all[n - 1].t > to {n -= 1} // later than the view: not shown, not scaled for
 		p := im.GetCursorScreenPos()
 		graph_view_input(&sensor_view, fmt.tprintf("sgraph:%s:%s", d.id, g.code), {inner, H}, 0)
 		im.SetCursorScreenPos(p)
-		sample_graph(all[:n], from, to, g.color, g.unit, g.decimals, {inner, H})
+		if t, hov := sample_graph(all[:n], from, to, gc, g.unit, g.decimals, {inner, H}, sensor_cursor); hov {cursor = t}
 	}
+	sensor_cursor = cursor
 	// Time axis: the view's edges.
 	ap := im.GetCursorScreenPos()
 	left := fmt.tprintf("%s ago", fmt_age(span + back))
@@ -322,8 +350,9 @@ history_tip :: proc(d: ^Sensor_Device, title: string, graphs: []Sensor_Graph) {
 			if len(samples) == 0 {
 				if alt, ok := sensor_value(d, g.code); !ok || !alt.is_num {continue}
 			}
-			label(fonts.ui, SZ_SMALL, col32(g.color), g.label)
-			sample_graph(samples, from, now, g.color, g.unit, g.decimals, {300, 70})
+			gc := graph_color(d, g, samples)
+			label(fonts.ui, SZ_SMALL, col32(gc), g.label)
+			sample_graph(samples, from, now, gc, g.unit, g.decimals, {300, 70})
 		}
 		// Time axis labels, aligned to the graphs' edges.
 		ap := im.GetCursorScreenPos()
