@@ -773,8 +773,11 @@ draw_page :: proc(page: Setup_Page, x, y, width: f32) -> (run: proc()) {
 	}
 	switch page {
 	case .Time:
-		im.SetCursorScreenPos({x + 2, y - 12})
-		wrapped(fonts.ui, SZ_SMALL, C_FAINT, "Projects (names, colours, rates, Claude's work), the timeline and the export are in the Time panel. More keys ([project.NAME] sections) are in config.ini: Basics, Settings file, Open.", width)
+		y = section_label(x, y, width, "Projects", "Saved to config.ini's [project.KEY] sections")
+		draw_projects(x, y, width)
+		y = im.GetCursorScreenPos().y + 14
+		im.SetCursorScreenPos({x + 2, y})
+		wrapped(fonts.ui, SZ_SMALL, C_FAINT, "The timeline, the totals and the export are in the Time panel.", width)
 	case .Look:
 		y = section_label(x, y, width, "Wallpapers")
 		if setup_scroll_wallpapers {
@@ -827,7 +830,7 @@ draw_results :: proc(x, y, width: f32, filter: string) -> (run: proc()) {
 	}
 	if !any {
 		im.SetCursorScreenPos({x + 2, y})
-		wrapped(fonts.ui, SZ_BODY, C_MUTED, "Nothing matches. The rest of config.ini (panels, sensors, display presets, projects) is edited by hand: Basics, Settings file, Open.", width)
+		wrapped(fonts.ui, SZ_BODY, C_MUTED, "Nothing matches. Time-tracking projects are on the Time tracking page; the rest of config.ini (panels, sensors, display presets) is edited by hand: Basics, Settings file, Open.", width)
 	}
 	return
 }

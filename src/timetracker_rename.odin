@@ -17,6 +17,7 @@
 // running the CLI does the same work itself.
 package main
 
+import "core:encoding/ini"
 import "core:fmt"
 import "core:log"
 import "core:os"
@@ -348,7 +349,7 @@ rename_details :: proc(p: Rename_Plan, opts: Rename_Opts) -> []string {
 	return out[:]
 }
 
-@(private = "file")
+// "20261126-142501", local time: backup file suffixes.
 backup_stamp :: proc() -> string {
 	now := time.to_unix_seconds(time.now())
 	dt, _ := time.time_to_datetime(time.unix(now, 0))
@@ -522,4 +523,26 @@ track_rename_cli :: proc(args: []string) -> int {
 	report, rok := tracker_rename(old, new, opts, false)
 	fmt.print(report)
 	return rok ? 0 : 1
+}
+
+// A rename from another process (the setup window), like the CLI: through
+// the daemon when it runs (it updates its state and the workspaces), else here.
+track_rename_request :: proc(old, new: string, opts: Rename_Opts) -> (report: string, ok: bool) {
+	args: [dynamic]string
+	args.allocator = context.temp_allocator
+	if opts.merge {append(&args, "--merge")}
+	append(&args, opts.workspaces ? "--workspaces" : "--no-workspaces")
+	append(&args, old, new)
+	line := strings.join({"track rename", strings.join(args[:], "\x1f", context.temp_allocator)}, "\x1f", context.temp_allocator)
+	if reply, qok := ipc_query(line); qok {return reply, !strings.contains(reply, "error:")}
+	// No daemon: the projects and paths as the CLI would load them.
+	if tracker.log_path == "" {tracker_paths()}
+	clear(&tracker.projects)
+	cfg := config_path()
+	defer delete(cfg)
+	if src, err := os.read_entire_file(cfg, context.temp_allocator); err == nil {
+		m, _ := ini.load_map_from_string(string(src), context.temp_allocator)
+		projects_load(string(src), m)
+	}
+	return tracker_rename(old, new, opts, false)
 }

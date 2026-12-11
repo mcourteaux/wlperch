@@ -52,6 +52,7 @@ ss: struct {
 	restart_rows:  [dynamic]int,
 	theme_due:     time.Tick,
 	theme:         bool,
+	restart_ok:    bool, // the last restart reached the daemon
 	// Per page, the card layout (order, and each group's starting column) is
 	// planned from measured row heights, then kept while editing: a row
 	// growing a "reset" link or a note mustn't make the cards jump.
@@ -264,6 +265,7 @@ applied :: proc(i: int) {
 do_restart :: proc() {
 	ss.restart = false
 	ok := ipc_send("restart")
+	ss.restart_ok = ok
 	log.infof("setup settings: daemon restart %s", ok ? "requested" : "skipped (not running)")
 	for i in ss.restart_rows {
 		s := SETTINGS[i]
@@ -285,6 +287,18 @@ do_restart :: proc() {
 		}
 	}
 	clear(&ss.restart_rows)
+}
+
+// Edits made outside the settings rows (the project editor) that the daemon
+// reads at start: restart it once the writes rest, with the settings' edits.
+settings_request_restart :: proc() {
+	ss.restart = true
+	ss.restart_due = time.tick_now()
+}
+
+// pending: a restart is still to come; else ok: the last one reached the daemon.
+settings_restart_state :: proc() -> (pending, ok: bool) {
+	return ss.restart, ss.restart_ok
 }
 
 // From the setup loop: writes edits that have rested, then restarts the

@@ -235,6 +235,16 @@ and how long you work on average before walking away ("every 42m"). The open seg
 written to `timetracker.current` every 30 s, so a crash loses at most that.
 Segments shorter than 5 s are dropped.
 
+**Editing projects.** `wlperch setup time` (the setup window's Time tracking
+page) lists the projects. Click one to edit its name, client, colour, billing
+(paying job, hourly rate) and time tracking (short breaks counted as work,
+Claude's background work). "Add project" creates a `[project.KEY]` section
+(the key is the name in lowercase, with dashes). "Remove project" drops the
+section, keeping a `config.ini.before-remove-<time>` backup. The time log keeps
+the project's hours, and adding a project with the same name picks them up
+again. Edits are written to config.ini with your comments kept, and the daemon
+restarts to apply them. A rename works like the Time panel's (see below).
+
 **Short breaks can count as work** ("bridging"), for projects where you often
 wait a bit before going on (a build, a test run, a colleague). Set
 `bridge_breaks = <minutes>` (0–120, 0 = off) in a `[project.KEY]` section, or

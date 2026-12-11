@@ -231,3 +231,94 @@ test_settings_groups_listed :: proc(t: ^testing.T) {
 		testing.expectf(t, found, "setting %s.%s: group %q is not in SETTINGS_GROUPS", s.section, s.key, s.group)
 	}
 }
+
+@(private = "file")
+PROJECTS :: `[timetracker]
+currency = €
+
+# Projects for time tracking.
+# [project.acme]
+# name = ACME
+
+[project.acme]
+name = ACME
+client = ACME Corp
+color = #112233
+paying = true
+rate = 85
+bridge_breaks = 10
+
+[project.home]
+claude_counts = yes
+
+[lock]
+background = #14161b
+`
+
+@(test)
+test_config_projects_read :: proc(t: ^testing.T) {
+	ps := config_projects(PROJECTS)
+	testing.expect_value(t, len(ps), 2)
+	a := ps[0]
+	testing.expect_value(t, a.section, "project.acme")
+	testing.expect_value(t, a.name, "ACME")
+	testing.expect_value(t, a.client, "ACME Corp")
+	testing.expect(t, a.color_set && a.color == 0x112233)
+	testing.expect(t, a.paying)
+	testing.expect_value(t, a.rate, 85)
+	testing.expect_value(t, a.bridge, 10)
+	h := ps[1]
+	testing.expect_value(t, h.name, "home") // no name: the key
+	testing.expect(t, !h.color_set && h.color == PROJECT_COLORS[1])
+	testing.expect_value(t, h.bridge, -1)
+	testing.expect(t, h.claude && !h.paying)
+}
+
+@(test)
+test_config_project_key :: proc(t: ^testing.T) {
+	ps := config_projects(PROJECTS)
+	testing.expect_value(t, config_project_key("NeonRAW site", ps), "neonraw-site")
+	testing.expect_value(t, config_project_key("  a -- b  ", ps), "a-b")
+	testing.expect_value(t, config_project_key("Acme", ps), "acme-2") // taken
+	testing.expect_value(t, config_project_key("!!!", ps), "project")
+}
+
+@(test)
+test_config_add_project :: proc(t: ^testing.T) {
+	out, section, why := config_add_project(PROJECTS, "New Thing", "Them")
+	testing.expect_value(t, why, "")
+	testing.expect_value(t, section, "project.new-thing")
+	// After the last project's keys, before the next section.
+	testing.expect(t, strings.contains(out, "claude_counts = yes\n\n[project.new-thing]\nname = New Thing\nclient = Them\n\n[lock]"), out)
+	ps := config_projects(out)
+	testing.expect_value(t, len(ps), 3)
+	testing.expect_value(t, ps[2].name, "New Thing")
+	// The commented example is left alone.
+	testing.expect(t, strings.contains(out, "# [project.acme]\n# name = ACME\n"))
+
+	// Refused: an existing name or key (any case), a bad name.
+	_, section, why = config_add_project(PROJECTS, "acme", "")
+	testing.expect(t, section == "" && why != "")
+	_, section, why = config_add_project(PROJECTS, "HOME", "")
+	testing.expect(t, section == "" && why != "")
+	_, section, why = config_add_project(PROJECTS, "1st", "")
+	testing.expect(t, section == "" && why != "")
+	_, section, why = config_add_project(PROJECTS, "a=b", "")
+	testing.expect(t, section == "" && why != "")
+
+	// No projects yet: appended at the end.
+	out, section, _ = config_add_project("[lock]\nx = 1", "Solo", "")
+	testing.expect_value(t, out, "[lock]\nx = 1\n\n[project.solo]\nname = Solo\n")
+	testing.expect_value(t, section, "project.solo")
+}
+
+@(test)
+test_config_remove_project :: proc(t: ^testing.T) {
+	out := config_remove_project(PROJECTS, "project.acme")
+	ps := config_projects(out)
+	testing.expect_value(t, len(ps), 1)
+	testing.expect_value(t, ps[0].section, "project.home")
+	testing.expect(t, !strings.contains(out, "rate = 85"))
+	testing.expect(t, strings.contains(out, "[timetracker]\ncurrency = €\n"))
+	testing.expect(t, strings.contains(out, "[lock]\nbackground = #14161b\n"))
+}

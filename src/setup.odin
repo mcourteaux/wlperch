@@ -1182,6 +1182,7 @@ run_setup :: proc() {
 		wl.display_flush(d)
 		timeout := plat.redraw > 0 && !plat.frame_pending ? 0 : 1000
 		if wait := settings_tick(); wait >= 0 {timeout = min(timeout, wait)}
+		if wait := projects_tick(); wait >= 0 {timeout = min(timeout, wait)}
 		if wait := sway_keys_tick(); wait >= 0 {timeout = min(timeout, wait)}
 		if wait := setup_dim_timeout(); wait >= 0 {timeout = min(timeout, wait)}
 		pfds := [4]posix.pollfd {

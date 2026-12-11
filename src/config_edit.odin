@@ -249,6 +249,182 @@ config_rename_project :: proc(text, old, new: string, allocator := context.temp_
 	return strings.clone(out, allocator), info
 }
 
+// ---- Time-tracking projects as config.ini text (setup's project editor) ---------
+
+// A [project.KEY] section as written, for editing: unlike Project, it knows
+// which keys are set (a colour or bridge_breaks left out uses the default).
+Project_Conf :: struct {
+	section:   string, // "project.acme"
+	key:       string, // "acme"
+	name:      string, // `name`, else the key
+	client:    string,
+	color:     u32,    // the colour in use: its own, else the palette's
+	color_set: bool,
+	bridge:    int,    // -1 = not set: the [timetracker] default
+	paying:    bool,
+	rate:      f64,    // 0 = none
+	claude:    bool,
+}
+
+// The [project.*] sections of config.ini's text, in file order, read the way
+// projects_load reads them (temp allocator).
+config_projects :: proc(text: string) -> []Project_Conf {
+	context.allocator = context.temp_allocator
+	m, _ := ini.load_map_from_string(text, context.temp_allocator)
+	out: [dynamic]Project_Conf
+	rest := text
+	for line in strings.split_lines_iterator(&rest) {
+		section, ok := ini_header(strings.trim_space(line))
+		if !ok || !strings.has_prefix(section, "project.") {continue}
+		dup := false
+		for p in out {if p.section == section {dup = true}}
+		if dup {continue}
+		kv := m[section]
+		val :: proc(kv: map[string]string, key: string) -> string {return strings.trim_space(unquote(strings.trim_space(kv[key])))}
+		p := Project_Conf {
+			section = section,
+			key     = section[len("project."):],
+			name    = val(kv, "name"),
+			client  = val(kv, "client"),
+			color   = PROJECT_COLORS[len(out) % len(PROJECT_COLORS)],
+			bridge  = -1,
+		}
+		if p.name == "" {p.name = p.key}
+		if c, cok := parse_hex_color(val(kv, "color")); cok {p.color, p.color_set = c, true}
+		if v := val(kv, "bridge_breaks"); v != "" {p.bridge = parse_int_lim(v, LIM_BRIDGE_BREAKS)}
+		p.paying, _ = parse_bool_value(val(kv, "paying"))
+		p.claude, _ = parse_bool_value(val(kv, "claude_counts"))
+		if r, rok := strconv.parse_f64(val(kv, "rate")); rok && r > 0 {p.rate = r}
+		append(&out, p)
+	}
+	return out[:]
+}
+
+// A section key for a new project called `name`: lowercase, spaces as
+// dashes, only letters, digits, '-' and '_'; "-2", "-3"… when it's taken.
+config_project_key :: proc(name: string, projects: []Project_Conf) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	for r in strings.to_lower(strings.trim_space(name), context.temp_allocator) {
+		switch {
+		case r == ' ' || r == '-':
+			if s := strings.to_string(b); len(s) > 0 && s[len(s) - 1] != '-' {strings.write_byte(&b, '-')}
+		case r == '_' || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r > 0x7f:
+			strings.write_rune(&b, r)
+		}
+	}
+	base := strings.trim(strings.to_string(b), "-")
+	if base == "" {base = "project"}
+	taken :: proc(key: string, projects: []Project_Conf) -> bool {
+		for p in projects {if strings.equal_fold(p.key, key) {return true}}
+		return false
+	}
+	key := base
+	for i := 2; taken(key, projects); i += 1 {key = fmt.tprintf("%s-%d", base, i)}
+	return key
+}
+
+// Why `name` can't be a new project ("" = it can): the rename rules, and no
+// other project may answer to it (track <name> matches names and keys, any case).
+config_project_add_problem :: proc(name: string, projects: []Project_Conf) -> string {
+	if why := project_name_problem(name); why != "" {return why}
+	for p in projects {
+		if strings.equal_fold(p.name, name) || strings.equal_fold(p.key, name) {
+			return fmt.tprintf("%q exists already", p.name)
+		}
+	}
+	return ""
+}
+
+// A new [project.KEY] with its name (and client): after the last project
+// section, else at the end of the file. section = "" with why when refused.
+config_add_project :: proc(text, name, client: string, allocator := context.temp_allocator) -> (out, section, why: string) {
+	name := strings.trim_space(name)
+	client := strings.trim_space(client)
+	projects := config_projects(text)
+	if why = config_project_add_problem(name, projects); why != "" {return text, "", why}
+	section = fmt.aprintf("project.%s", config_project_key(name, projects), allocator = allocator)
+
+	block := strings.builder_make(context.temp_allocator)
+	fmt.sbprintf(&block, "[%s]\nname = %s\n", section, ini_format_value(name))
+	if client != "" {fmt.sbprintf(&block, "client = %s\n", ini_format_value(client))}
+
+	lines := strings.split_after(text, "\n", context.temp_allocator)
+	// The last key line of the last project section.
+	after := -1
+	cur := ""
+	for line, i in lines {
+		l := strings.trim_space(line)
+		if h, ok := ini_header(l); ok {
+			cur = h
+			if strings.has_prefix(h, "project.") {after = i}
+			continue
+		}
+		if strings.has_prefix(cur, "project.") && ini_key(l) != "" {after = i}
+	}
+	b := strings.builder_make(allocator)
+	if after < 0 {
+		strings.write_string(&b, text)
+		if len(text) > 0 {
+			if !strings.has_suffix(text, "\n") {strings.write_byte(&b, '\n')}
+			if !strings.has_suffix(strings.to_string(b), "\n\n") {strings.write_byte(&b, '\n')}
+		}
+		strings.write_string(&b, strings.to_string(block))
+		return strings.to_string(b), section, ""
+	}
+	for line, i in lines {
+		strings.write_string(&b, line)
+		if i == after {
+			if !strings.has_suffix(line, "\n") {strings.write_byte(&b, '\n')}
+			strings.write_byte(&b, '\n')
+			strings.write_string(&b, strings.to_string(block))
+		}
+	}
+	return strings.to_string(b), section, ""
+}
+
+// config_add_project on config.ini itself (created with the defaults first).
+config_add_project_file :: proc(name, client: string) -> (section, why: string, ok: bool) {
+	path := config_path()
+	defer delete(path)
+	text: string
+	if data, err := os.read_entire_file(path, context.temp_allocator); err == nil {
+		text = string(data)
+	} else {
+		text = default_config_text()
+	}
+	out, sec, w := config_add_project(text, name, client)
+	if w != "" {return "", w, false}
+	os.make_directory_all(path[:strings.last_index_byte(path, '/')])
+	if !write_file_atomic(path, out) {return "", "couldn't write the config file", false}
+	return sec, "", true
+}
+
+// Drop [project.KEY] from the file (its keys and the blank lines in it;
+// comments stay). The time log keeps its entries.
+config_remove_project :: proc(text, section: string, allocator := context.temp_allocator) -> string {
+	return ini_remove_section(text, section, allocator)
+}
+
+// Read config.ini, `edit` its text, write it back atomically with a backup
+// of the old text next to it ("<path>.before-<what>-<stamp>"). Returns the backup's path.
+config_edit_with_backup :: proc(what: string, edit: proc(text: string, data: [3]string) -> string, data: [3]string) -> (backup: string, ok: bool) {
+	path := config_path()
+	defer delete(path)
+	src, err := os.read_entire_file(path, context.temp_allocator)
+	if err != nil {return "", false}
+	text := string(src)
+	out := edit(text, data)
+	if out == text {return "", true}
+	stamp := backup_stamp()
+	backup = fmt.tprintf("%s.before-%s-%s", path, what, stamp)
+	for i := 2; os.exists(backup); i += 1 {backup = fmt.tprintf("%s.before-%s-%s-%d", path, what, stamp, i)}
+	// The backup keeps the file's permissions (sensor keys).
+	mode := os.Permissions_Default_File
+	if fi, serr := os.stat(path, context.temp_allocator); serr == nil {mode = fi.mode & os.Permissions_All}
+	if os.write_entire_file(backup, text, mode) != nil {return backup, false}
+	return backup, write_file_atomic(path, out)
+}
+
 // Write `data` to `path` via a temporary file renamed over it (readers never
 // see half a file), keeping the file's permissions.
 write_file_atomic :: proc(path, data: string) -> bool {
@@ -376,8 +552,8 @@ SETTINGS := [?]Setting {
 	{group = "Notifications", section = "notifications", key = "fullscreen", label = "Fullscreen", kind = .Choice, apply = .Daemon, choices = CH_NOTIF_FS, help = "Popups keep off a monitor covered by a fullscreen game (wine/Proton, Steam, gamescope, Lutris) or any fullscreen app: they show on another monitor, or wait with their timers paused until it leaves fullscreen. Critical ones still get a short glimpse when there's no other monitor. The low-memory card and the idle-lock countdown follow this too."},
 	// Time tracking
 	{group = "Time tracking", section = "timetracker", key = "idle_seconds", label = "Break after", kind = .Int, apply = .Daemon, ilim = LIM_IDLE_SECONDS, step = 30, unit = "s", old_section = "timetracker", old_key = "idle_minutes", old_scale = 60},
-	{group = "Time tracking", section = "timetracker", key = "bridge_breaks", label = "Count breaks shorter than this as work", kind = .Int, apply = .Daemon_Bar, ilim = LIM_BRIDGE_BREAKS, step = 1, unit = "min", help = "A break between two stretches of work on the same project, shorter than this, counts as work for it (e.g. waiting for a build). 0 = off. Projects can set their own with the pencil in the Time panel. The log keeps every break, so this applies to past days too."},
-	{group = "Time tracking", section = "timetracker", key = "currency", label = "Currency", kind = .Text, apply = .Daemon, hint = "€", help = "For the hourly rates of paying projects: a symbol (€, $) or a code (EUR). Set a project's rate with the pencil in the Time panel."},
+	{group = "Time tracking", section = "timetracker", key = "bridge_breaks", label = "Count breaks shorter than this as work", kind = .Int, apply = .Daemon_Bar, ilim = LIM_BRIDGE_BREAKS, step = 1, unit = "min", help = "A break between two stretches of work on the same project, shorter than this, counts as work for it (e.g. waiting for a build). 0 = off. Projects can set their own (Projects, below). The log keeps every break, so this applies to past days too."},
+	{group = "Time tracking", section = "timetracker", key = "currency", label = "Currency", kind = .Text, apply = .Daemon, hint = "€", help = "For the hourly rates of paying projects: a symbol (€, $) or a code (EUR). Set a project's rate under Projects, below."},
 	// SSH keys
 	{group = "SSH keys", section = "ssh", key = "lifetime", label = "Keep keys unlocked for", kind = .Int, apply = .Daemon, ilim = LIM_SSH_LIFETIME, step = 15, unit = "min", help = "Unlocking a key (SSH keys panel) adds it to the agent for this long (ssh-add -t); then the agent forgets it. 0 = until forgotten, not recommended."},
 	{group = "SSH keys", section = "ssh", key = "forget_on_lock", label = "Forget keys when the screen locks", kind = .Bool, apply = .Lock, help = "wlperch lock empties the agent (ssh-add -D) as soon as the screen is locked."},
