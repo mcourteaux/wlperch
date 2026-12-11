@@ -456,6 +456,8 @@ tracker_apply_rename :: proc(p: Rename_Plan) {
 		fix(&tracker.running, si, di)
 		fix(&tracker.last, si, di)
 		fix(&tracker.pinned, si, di)
+		fix(&tracker.focus_cur, si, di)
+		fix(&tracker.focus_prev, si, di)
 		ordered_remove(&tracker.projects, si)
 	} else if si >= 0 {
 		pr := &tracker.projects[si]

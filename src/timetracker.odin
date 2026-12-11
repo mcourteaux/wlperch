@@ -61,6 +61,8 @@ Tracker :: struct {
 	entries:    [dynamic]Time_Entry,
 	running:    int, // index into projects, -1 = not counting
 	last:       int, // most recently used project (target of `track go/move`)
+	focus_cur:  int, // the project whose workspace has focus (or had it last; -1 = none yet)
+	focus_prev: int, // the project focused before focus_cur: `track move` from a project goes there
 	pinned:     int, // `track pin`: target of go/move regardless of focus, -1 = none
 	pin_until:  time.Tick,
 	seg_start:  i64,
@@ -96,7 +98,7 @@ Tracker :: struct {
 	nosync_ws:    string,            // a switch to this workspace leaves the other outputs be
 	nosync_at:    time.Tick,
 }
-tracker := Tracker{running = -1, last = -1, pinned = -1}
+tracker := Tracker{running = -1, last = -1, pinned = -1, focus_cur = -1, focus_prev = -1}
 
 Claude_Seg :: struct {
 	project, client: string,
@@ -319,6 +321,7 @@ tracker_tick :: proc() {
 		sync.guard(&sway.mu)
 		ws = strings.clone(sway.focused_ws, context.temp_allocator)
 	}
+	focus_note(project_for_workspace(ws))
 	want := plat.idle ? -1 : project_for_workspace(ws)
 	now := time.to_unix_seconds(time.now())
 	track_away(ws, now)
@@ -1069,6 +1072,44 @@ tracker_current_project :: proc() -> int {
 	}
 	if p := project_for_workspace(ws); p >= 0 {return p}
 	return tracker.last
+}
+
+// Focus reached a workspace of project `p` (-1: not a project's; those don't
+// count). Moving to another project makes the one before it the previous one.
+// The first project after a start takes the previous one from the log: the
+// last one you worked on that isn't `p` (the daemon restarts on config changes).
+focus_note :: proc(p: int) {
+	if p < 0 || p == tracker.focus_cur {return}
+	if tracker.focus_cur >= 0 {
+		tracker.focus_prev = tracker.focus_cur
+	} else if tracker.focus_prev < 0 {
+		for i := len(tracker.entries) - 1; i >= 0; i -= 1 {
+			e := tracker.entries[i]
+			if e.idle || e.claude {continue} // breaks and Claude's work aren't your focus
+			if q := project_find(e.project); q >= 0 && q != p {
+				tracker.focus_prev = q
+				break
+			}
+		}
+	}
+	tracker.focus_cur = p
+}
+
+// The project a `track move` without a name sends the window to. From a
+// project's workspace: the project focused before it, so a window goes from
+// one project to the other (no previous one yet: this project, as `track go`).
+// From anywhere else: the most recently used project. A pin wins over both.
+tracker_move_target :: proc() -> int {
+	if tracker_pin_active() {return tracker.pinned}
+	ws: string
+	{
+		sync.guard(&sway.mu)
+		ws = strings.clone(sway.focused_ws, context.temp_allocator)
+	}
+	p := project_for_workspace(ws)
+	if p < 0 {return tracker.last}
+	if tracker.focus_prev >= 0 && tracker.focus_prev != p && tracker.focus_prev < len(tracker.projects) {return tracker.focus_prev}
+	return p
 }
 
 // Move the focused window to the project's workspace on this monitor

@@ -44,6 +44,7 @@ commands:
   track <project>  create/focus the project's workspaces (one per monitor) to track time
   track go [project]    go to the current (or last used) project's workspaces
   track move [project]  move the focused window to that project's workspace on this monitor
+                   (no name: from a project, the previously focused project)
   track new [project]   another workspace of the project on this monitor ("<name> 1b", "1c", …)
   track next|prev [project]  step through the project's workspaces on this monitor
   track move-new|move-next|move-prev [project]
@@ -298,8 +299,9 @@ handle_command :: proc(line: string) -> string {
 			return "ok\n"
 		}
 		// track go|move [project]: the current/last project by default.
+		// Bare `move` from a project: the project focused before it.
 		if f[1] == "go" || f[1] == "move" {
-			i := tracker_current_project()
+			i := f[1] == "move" ? tracker_move_target() : tracker_current_project()
 			if len(f) > 2 {i = project_find(strings.join(f[2:], " ", context.temp_allocator))}
 			if i < 0 {return "no project (name one, or work in one first)\n"}
 			if f[1] == "go" {

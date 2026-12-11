@@ -390,7 +390,7 @@ key_label :: proc(cmd, comment: string) -> string {
 		{"track move-new", "Window to a new workspace of the project"},
 		{"track move-next", "Window to the next workspace of the project"},
 		{"track move-prev", "Window to the previous workspace of the project"},
-		{"track move", "Move the window to the project"},
+		{"track move", "Window to the (previous) project"},
 		{"track pin", "Pin the current project"},
 		{"track new", "New workspace of the project"},
 		{"track next", "Next workspace of the project"},

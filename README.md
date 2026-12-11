@@ -168,6 +168,11 @@ used last: `$mod+p` runs `track go` and `$mod+Shift+p` runs `track move`.
 
 `track move` puts the window on the project's workspace for the monitor you're
 on, creating it if needed, and leaves your view alone (like `$mod+Shift+N`).
+From a non-project workspace it targets the project you used last. From a
+project's workspace it targets the project you were on before this one, so
+`$mod+Shift+p` on project B sends the window to project A when you came to B
+from A. Non-project workspaces in between don't count. After a restart, the
+previous project comes from the time log.
 
 **More workspaces of a project on one monitor:** `track new`
 (`$mod+Alt+p`) adds another one on the monitor you're on: `ACME 1b`, then
@@ -1249,7 +1254,7 @@ wlperch audio refresh   # fix stuck audio: card profile away and back
 wlperch audio restart   # restart the PipeWire stack
 wlperch track ACME # open the project's workspaces (time tracking)
 wlperch track go        # back into the current (or last used) project's workspaces
-wlperch track move      # move the focused window to that project's workspace on this monitor
+wlperch track move      # move the focused window to that project's workspace on this monitor (from a project: the previous one)
 wlperch track pin       # for a minute, go/move target this project from anywhere
 wlperch track lock on   # group-lock monitors into/out of project workspaces
 wlperch track keep on   # placeholder windows keep empty project workspaces
