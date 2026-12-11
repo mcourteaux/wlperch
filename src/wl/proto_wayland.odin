@@ -90,10 +90,13 @@ compositor_release :: proc "contextless" (self: ^Compositor) {
 	proxy_marshal_flags(cast(^Proxy)self, 2, nil, proxy_get_version(cast(^Proxy)self), MARSHAL_FLAG_DESTROY)
 }
 
-// ---- wl_shm_pool (v2) ----
+// ---- wl_shm_pool (v3) ----
 
 Shm_Pool :: struct {}
 shm_pool_interface: Interface
+
+SHM_POOL_ERROR_INVALID_FORMAT :: 0
+SHM_POOL_ERROR_INVALID_STRIDE :: 1
 
 shm_pool_set_user_data :: #force_inline proc "contextless" (self: ^Shm_Pool, data: rawptr) { proxy_set_user_data(cast(^Proxy)self, data) }
 shm_pool_get_user_data :: #force_inline proc "contextless" (self: ^Shm_Pool) -> rawptr { return proxy_get_user_data(cast(^Proxy)self) }
@@ -109,7 +112,7 @@ shm_pool_resize :: proc "contextless" (self: ^Shm_Pool, size: i32) {
 	proxy_marshal_flags(cast(^Proxy)self, 2, nil, proxy_get_version(cast(^Proxy)self), 0, size)
 }
 
-// ---- wl_shm (v2) ----
+// ---- wl_shm (v3) ----
 
 Shm :: struct {}
 shm_interface: Interface
@@ -261,6 +264,11 @@ SHM_FORMAT_S412 :: 0x32313453
 SHM_FORMAT_S016 :: 0x36313053
 SHM_FORMAT_S216 :: 0x36313253
 SHM_FORMAT_S416 :: 0x36313453
+SHM_FORMAT_XVUY2101010 :: 0x30335958
+SHM_FORMAT_P230 :: 0x30333250
+SHM_FORMAT_T430 :: 0x30333454
+SHM_FORMAT_Y8 :: 0x59455247
+SHM_FORMAT_XYYY2101010 :: 0x34415059
 
 shm_set_user_data :: #force_inline proc "contextless" (self: ^Shm, data: rawptr) { proxy_set_user_data(cast(^Proxy)self, data) }
 shm_get_user_data :: #force_inline proc "contextless" (self: ^Shm) -> rawptr { return proxy_get_user_data(cast(^Proxy)self) }
@@ -580,7 +588,7 @@ surface_add_listener :: proc "contextless" (self: ^Surface, listener: ^Surface_L
 	return proxy_add_listener(cast(^Proxy)self, rawptr(listener), data)
 }
 
-// ---- wl_seat (v10) ----
+// ---- wl_seat (v11) ----
 
 Seat :: struct {}
 seat_interface: Interface
@@ -617,7 +625,7 @@ seat_add_listener :: proc "contextless" (self: ^Seat, listener: ^Seat_Listener, 
 	return proxy_add_listener(cast(^Proxy)self, rawptr(listener), data)
 }
 
-// ---- wl_pointer (v10) ----
+// ---- wl_pointer (v11) ----
 
 Pointer :: struct {}
 pointer_interface: Interface
@@ -662,12 +670,13 @@ Pointer_Listener :: struct {
 	axis_discrete: proc "c" (data: rawptr, self: ^Pointer, axis: u32, discrete: i32),
 	axis_value120: proc "c" (data: rawptr, self: ^Pointer, axis: u32, value120: i32),
 	axis_relative_direction: proc "c" (data: rawptr, self: ^Pointer, axis: u32, direction: u32),
+	warp: proc "c" (data: rawptr, self: ^Pointer, surface_x: Fixed, surface_y: Fixed),
 }
 pointer_add_listener :: proc "contextless" (self: ^Pointer, listener: ^Pointer_Listener, data: rawptr) -> i32 {
 	return proxy_add_listener(cast(^Proxy)self, rawptr(listener), data)
 }
 
-// ---- wl_keyboard (v10) ----
+// ---- wl_keyboard (v11) ----
 
 Keyboard :: struct {}
 keyboard_interface: Interface
@@ -700,7 +709,7 @@ keyboard_add_listener :: proc "contextless" (self: ^Keyboard, listener: ^Keyboar
 	return proxy_add_listener(cast(^Proxy)self, rawptr(listener), data)
 }
 
-// ---- wl_touch (v10) ----
+// ---- wl_touch (v11) ----
 
 Touch :: struct {}
 touch_interface: Interface
@@ -840,10 +849,12 @@ subsurface_set_desync :: proc "contextless" (self: ^Subsurface) {
 	proxy_marshal_flags(cast(^Proxy)self, 5, nil, proxy_get_version(cast(^Proxy)self), 0)
 }
 
-// ---- wl_fixes (v1) ----
+// ---- wl_fixes (v2) ----
 
 Fixes :: struct {}
 fixes_interface: Interface
+
+FIXES_ERROR_INVALID_ACK_REMOVE :: 0
 
 fixes_set_user_data :: #force_inline proc "contextless" (self: ^Fixes, data: rawptr) { proxy_set_user_data(cast(^Proxy)self, data) }
 fixes_get_user_data :: #force_inline proc "contextless" (self: ^Fixes) -> rawptr { return proxy_get_user_data(cast(^Proxy)self) }
@@ -854,6 +865,9 @@ fixes_destroy :: proc "contextless" (self: ^Fixes) {
 }
 fixes_destroy_registry :: proc "contextless" (self: ^Fixes, registry: ^Registry) {
 	proxy_marshal_flags(cast(^Proxy)self, 1, nil, proxy_get_version(cast(^Proxy)self), 0, registry)
+}
+fixes_ack_global_remove :: proc "contextless" (self: ^Fixes, registry: ^Registry, name: u32) {
+	proxy_marshal_flags(cast(^Proxy)self, 2, nil, proxy_get_version(cast(^Proxy)self), 0, registry, name)
 }
 
 @(init, private)
@@ -905,7 +919,7 @@ _init_wayland :: proc "contextless" () {
 	shm_pool_requests[0] = {"create_buffer", "niiiiu", &shm_pool_requests_0_types[0]}
 	shm_pool_requests[1] = {"destroy", "", nil}
 	shm_pool_requests[2] = {"resize", "i", &shm_pool_requests_2_types[0]}
-	shm_pool_interface = {"wl_shm_pool", 2, 3, &shm_pool_requests[0], 0, nil}
+	shm_pool_interface = {"wl_shm_pool", 3, 3, &shm_pool_requests[0], 0, nil}
 
 	@(static) shm_requests_0_types: [3]^Interface
 	shm_requests_0_types[0] = &shm_pool_interface
@@ -915,7 +929,7 @@ _init_wayland :: proc "contextless" () {
 	@(static) shm_events_0_types: [1]^Interface
 	@(static) shm_events: [1]Message
 	shm_events[0] = {"format", "u", &shm_events_0_types[0]}
-	shm_interface = {"wl_shm", 2, 2, &shm_requests[0], 1, &shm_events[0]}
+	shm_interface = {"wl_shm", 3, 2, &shm_requests[0], 1, &shm_events[0]}
 
 	@(static) buffer_requests: [1]Message
 	buffer_requests[0] = {"destroy", "", nil}
@@ -1096,7 +1110,7 @@ _init_wayland :: proc "contextless" () {
 	@(static) seat_events: [2]Message
 	seat_events[0] = {"capabilities", "u", &seat_events_0_types[0]}
 	seat_events[1] = {"name", "2s", &seat_events_1_types[0]}
-	seat_interface = {"wl_seat", 10, 4, &seat_requests[0], 2, &seat_events[0]}
+	seat_interface = {"wl_seat", 11, 4, &seat_requests[0], 2, &seat_events[0]}
 
 	@(static) pointer_requests_0_types: [4]^Interface
 	pointer_requests_0_types[1] = &surface_interface
@@ -1115,7 +1129,8 @@ _init_wayland :: proc "contextless" () {
 	@(static) pointer_events_8_types: [2]^Interface
 	@(static) pointer_events_9_types: [2]^Interface
 	@(static) pointer_events_10_types: [2]^Interface
-	@(static) pointer_events: [11]Message
+	@(static) pointer_events_11_types: [2]^Interface
+	@(static) pointer_events: [12]Message
 	pointer_events[0] = {"enter", "uoff", &pointer_events_0_types[0]}
 	pointer_events[1] = {"leave", "uo", &pointer_events_1_types[0]}
 	pointer_events[2] = {"motion", "uff", &pointer_events_2_types[0]}
@@ -1127,7 +1142,8 @@ _init_wayland :: proc "contextless" () {
 	pointer_events[8] = {"axis_discrete", "5ui", &pointer_events_8_types[0]}
 	pointer_events[9] = {"axis_value120", "8ui", &pointer_events_9_types[0]}
 	pointer_events[10] = {"axis_relative_direction", "9uu", &pointer_events_10_types[0]}
-	pointer_interface = {"wl_pointer", 10, 2, &pointer_requests[0], 11, &pointer_events[0]}
+	pointer_events[11] = {"warp", "11ff", &pointer_events_11_types[0]}
+	pointer_interface = {"wl_pointer", 11, 2, &pointer_requests[0], 12, &pointer_events[0]}
 
 	@(static) keyboard_requests: [1]Message
 	keyboard_requests[0] = {"release", "3", nil}
@@ -1146,7 +1162,7 @@ _init_wayland :: proc "contextless" () {
 	keyboard_events[3] = {"key", "uuuu", &keyboard_events_3_types[0]}
 	keyboard_events[4] = {"modifiers", "uuuuu", &keyboard_events_4_types[0]}
 	keyboard_events[5] = {"repeat_info", "4ii", &keyboard_events_5_types[0]}
-	keyboard_interface = {"wl_keyboard", 10, 1, &keyboard_requests[0], 6, &keyboard_events[0]}
+	keyboard_interface = {"wl_keyboard", 11, 1, &keyboard_requests[0], 6, &keyboard_events[0]}
 
 	@(static) touch_requests: [1]Message
 	touch_requests[0] = {"release", "3", nil}
@@ -1164,7 +1180,7 @@ _init_wayland :: proc "contextless" () {
 	touch_events[4] = {"cancel", "", nil}
 	touch_events[5] = {"shape", "6iff", &touch_events_5_types[0]}
 	touch_events[6] = {"orientation", "6if", &touch_events_6_types[0]}
-	touch_interface = {"wl_touch", 10, 1, &touch_requests[0], 7, &touch_events[0]}
+	touch_interface = {"wl_touch", 11, 1, &touch_requests[0], 7, &touch_events[0]}
 
 	@(static) output_requests: [1]Message
 	output_requests[0] = {"release", "3", nil}
@@ -1215,9 +1231,12 @@ _init_wayland :: proc "contextless" () {
 
 	@(static) fixes_requests_1_types: [1]^Interface
 	fixes_requests_1_types[0] = &registry_interface
-	@(static) fixes_requests: [2]Message
+	@(static) fixes_requests_2_types: [2]^Interface
+	fixes_requests_2_types[0] = &registry_interface
+	@(static) fixes_requests: [3]Message
 	fixes_requests[0] = {"destroy", "", nil}
 	fixes_requests[1] = {"destroy_registry", "o", &fixes_requests_1_types[0]}
-	fixes_interface = {"wl_fixes", 1, 2, &fixes_requests[0], 0, nil}
+	fixes_requests[2] = {"ack_global_remove", "2ou", &fixes_requests_2_types[0]}
+	fixes_interface = {"wl_fixes", 2, 3, &fixes_requests[0], 0, nil}
 
 }
