@@ -5,7 +5,13 @@
 #   ./build.sh run [...]  build (debug) and run with args
 #   ./build.sh test       run unit tests
 #   ./build.sh install    release build, copied to ~/.local/bin
+# Release builds are one LLVM module, optimized on one thread (~1 min): the
+# fastest, smallest binary. Add --fast (./build.sh install --fast) for a
+# parallel build (~13 s) that is ~0.9 MB larger and inlines less.
 set -euo pipefail
+FAST=0
+if [[ ${1:-} == --fast ]]; then FAST=1; shift; fi
+if [[ ${2:-} == --fast && ${1:-} != run ]]; then FAST=1; set -- "$1" "${@:3}"; fi
 cd "$(dirname "$0")"
 ROOT=$PWD
 
@@ -50,6 +56,16 @@ sed -i 's/"system:c++"/"system:stdc++"/' "$IMGUI_DIR/imgui.odin"
 # Icons live above U+FFFF, so ImWchar must be 32-bit (matches -DIMGUI_USE_WCHAR32).
 sed -i 's/^Wchar   :: Wchar16$/Wchar   :: Wchar32/' "$IMGUI_DIR/imgui.odin"
 
+# Build a helper tool only when its sources (or the extra paths given) are
+# newer than its binary: they rarely change, and -o:speed takes seconds.
+build_tool() {
+	local name=$1; shift
+	local out=build/$name
+	if [[ ! -x $out ]] || [[ -n $(find "tools/$name" "$@" "$(command -v odin)" -newer "$out" -print -quit) ]]; then
+		odin build "tools/$name" -out:"$out" -o:speed -use-separate-modules
+	fi
+}
+
 # ---- Wayland bindings -----------------------------------------------------
 P=/usr/share/wayland-protocols
 WLR=/usr/share/wlr-protocols/unstable
@@ -70,7 +86,7 @@ PROTOCOLS=(
 	$WLR/wlr-screencopy-unstable-v1.xml # lock: screenshot fallback
 	$WLR/wlr-virtual-pointer-unstable-v1.xml # only used by tools/vptr (UI tests)
 )
-odin build tools/wlscan -out:build/wlscan -o:speed
+build_tool wlscan
 ./build/wlscan src/wl wl "${PROTOCOLS[@]}"
 
 # ---- App ------------------------------------------------------------------
@@ -88,8 +104,12 @@ case $MODE in
 	# panics still print source locations. ./build.sh debug keeps them.
 	*)         FLAGS+=(-o:speed); LINK+=" -s" ;;
 esac
+# --fast: one LLVM module per file, optimized in parallel (~13 s instead of
+# ~56 s on one thread). No inlining across files: ~0.9 MB larger
+# (-lto:thin-files was slower than this and larger still).
+if [[ $FAST == 1 ]]; then FLAGS+=(-use-separate-modules); fi
 odin build src -out:build/wlperch "${FLAGS[@]}" -extra-linker-flags:"$LINK"
-odin build tools/vptr -out:build/vptr -o:speed
+build_tool vptr src/wl
 echo ">> built build/wlperch"
 
 if [[ $MODE == install ]]; then

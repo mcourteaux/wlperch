@@ -345,6 +345,9 @@ generate :: proc(out_path, pkg, proto: string, ifaces: []Interface) {
 	}
 	strings.write_string(&b, "}\n")
 
+	// Unchanged: leave the file (and its mtime) alone, so build.sh can tell
+	// that tools depending on src/wl need no rebuild.
+	if old, rerr := os.read_entire_file(out_path, context.allocator); rerr == nil && string(old) == strings.to_string(b) {return}
 	if werr := os.write_entire_file(out_path, strings.to_string(b)); werr != nil {
 		fmt.eprintfln("wlscan: cannot write %s: %v", out_path, werr)
 		os.exit(1)
