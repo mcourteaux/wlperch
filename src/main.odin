@@ -177,6 +177,8 @@ show_popup :: proc() {
 		app.show_time = time.tick_now()
 		countdown_on_popup_shown()
 		on_show()
+	} else {
+		popup_show_failed()
 	}
 }
 

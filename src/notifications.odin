@@ -576,6 +576,39 @@ notif_log_local :: proc(app, summary, body: string, urgency: u8) {
 	changed()
 }
 
+// A problem of wlperch's own that needs a popup (the panel couldn't open, so
+// the center can't be the only place it shows): critical, so it pops up even
+// under do not disturb and stays until dismissed. The same text again folds
+// into the previous entry with a counter, like a repeated Notify.
+notif_alert_local :: proc(app, summary, body: string) {
+	n := notif_repeat_of(notifs.list[:], app, "", summary, body)
+	if n != nil {
+		_, i := notif_find(n.id)
+		ordered_remove(&notifs.list, i)
+		n.count = max(n.count, 1) + 1
+		n.read = false
+	} else {
+		n = new(Notification)
+		notifs.next_id += 1
+		if notifs.next_id == 0 {notifs.next_id = 1}
+		n.id = notifs.next_id
+		n.app = strings.clone(app)
+		n.summary = strings.clone(summary)
+		n.body = strings.clone(body)
+		n.count = 1
+	}
+	n.at = time.to_unix_seconds(time.now())
+	n.urgency = 2
+	n.value = -1
+	n.popup = true
+	n.timeout = 0
+	n.expires = {}
+	n.rev = notifs.version + 1
+	append(&notifs.list, n)
+	prune()
+	changed()
+}
+
 // Older than the history window, or over the size cap: dropped (open ones stay).
 @(private = "file")
 prune :: proc() {

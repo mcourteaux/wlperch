@@ -109,6 +109,7 @@ Platform :: struct {
 
 	// Events for the app
 	closed:           bool, // compositor closed our surface
+	gl_error:         string, // the EGL call that failed last time (static), "" = none
 	outside_click:    bool,
 	redraw:           int, // number of frames we still want to render
 }
@@ -821,11 +822,13 @@ gl_up :: proc() -> bool {
 	t0 := time.tick_now()
 	plat.egl_display = egl.GetPlatformDisplay(.WAYLAND_KHR, plat.display, nil)
 	if plat.egl_display == nil {
+		plat.gl_error = "eglGetPlatformDisplay"
 		log.error("eglGetPlatformDisplay failed")
 		return false
 	}
 	major, minor: i32
 	if !egl.Initialize(plat.egl_display, &major, &minor) {
+		plat.gl_error = "eglInitialize"
 		log.error("eglInitialize failed")
 		return false
 	}
@@ -838,6 +841,7 @@ gl_up :: proc() -> bool {
 	}
 	n: i32
 	if !egl.ChooseConfig(plat.egl_display, &cfg_attribs[0], &plat.egl_config, 1, &n) || n == 0 {
+		plat.gl_error = "eglChooseConfig"
 		log.error("eglChooseConfig failed")
 		return false
 	}
@@ -849,6 +853,7 @@ gl_up :: proc() -> bool {
 	}
 	plat.egl_context = egl.CreateContext(plat.egl_display, plat.egl_config, egl.NO_CONTEXT, &ctx_attribs[0])
 	if plat.egl_context == nil {
+		plat.gl_error = "eglCreateContext"
 		log.error("eglCreateContext failed")
 		return false
 	}
@@ -882,6 +887,7 @@ Popup_Placement :: struct {
 
 platform_show :: proc(placement: Popup_Placement, width, height: i32) -> bool {
 	if plat.surface != nil {return true}
+	plat.gl_error = ""
 	plat.configured = false
 	plat.closed = false
 	plat.outside_click = false
@@ -946,6 +952,7 @@ attach_gl :: proc() -> bool {
 	plat.egl_window = wl.egl_window_create(plat.surface, bw, bh)
 	plat.egl_surface = egl.CreateWindowSurface(plat.egl_display, plat.egl_config, egl.NativeWindowType(plat.egl_window), nil)
 	if plat.egl_surface == nil {
+		plat.gl_error = "eglCreateWindowSurface"
 		log.error("eglCreateWindowSurface failed")
 		platform_hide()
 		return false
@@ -1106,6 +1113,7 @@ platform_window_frame :: proc() -> (pos, size: [2]f32, rounded: bool) {
 // same EGL/ImGui path as the popup. width/height: the visible window.
 platform_open_window :: proc(title, app_id: string, width, height, min_w, min_h: i32) -> bool {
 	if plat.surface != nil || plat.xdg_wm_base == nil {return false}
+	plat.gl_error = ""
 	plat.configured = false
 	plat.closed = false
 	plat.win = {w = width, h = height, min_w = min_w, min_h = min_h}
